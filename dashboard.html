@@ -157,6 +157,13 @@
             }
         };
 
+        // ===== EXTRA OMZET (bv. kerstmarkt) =====
+        // Wordt per maand bewaard in 'extras': [{ id, week, amount, note, createdAt }]
+        // en telt mee in de week, de maand, de PS, de doelen en Club Gold.
+        const monthExtras = (d) => (d && Array.isArray(d.extras)) ? d.extras : [];
+        const extraForWeek = (d, w) => monthExtras(d).filter(x => Number(x.week) === Number(w)).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+        const weekAmount = (d, w) => (Number((d || {})[`week${w}`]) || 0) + extraForWeek(d, w);
+
         // ===== ACTIVITEIT =====
         // Houdt bij wat een gebruiker in haar EIGEN account doet (niet wat een beheerder voor haar doet).
         window.logActivity = (targetUid, type, text, extra) => {
@@ -971,7 +978,7 @@ const CatalogsTab = ({ isAdmin, section = 'view', showPromotions = true }) => {
             const totalSales = MONTHS.reduce((acc, m) => {
                 let t = 0;
                 const d = monthlyData[m] || {};
-                for (let i = 1; i <= 10; i++) t += Number(d[`week${i}`]) || 0; 
+                for (let i = 1; i <= 10; i++) t += weekAmount(d, i); 
                 return acc + t;
             }, 0);
 
@@ -1094,7 +1101,7 @@ const CatalogsTab = ({ isAdmin, section = 'view', showPromotions = true }) => {
                                 availableWeeks.forEach(aw => {
                                     if (aw.absoluteIndex >= startIdx && aw.absoluteIndex <= endIdx) {
                                         const d = monthlyData[aw.month] || {};
-                                        const weekVal = Number(d[`week${aw.week}`]) || 0;
+                                        const weekVal = weekAmount(d, aw.week);
                                         const isActive = weekVal >= 1;
                                         activityWeeks.push({
                                             id: aw.id, month: aw.month, week: aw.week, label: aw.label, active: isActive
@@ -1114,7 +1121,7 @@ const CatalogsTab = ({ isAdmin, section = 'view', showPromotions = true }) => {
                             availableWeeks.forEach(aw => {
                                 if (aw.isCalendar) {
                                     const d = monthlyData[aw.month] || {};
-                                    const weekVal = Number(d[`week${aw.week}`]) || 0;
+                                    const weekVal = weekAmount(d, aw.week);
                                     
                                     if (weekVal > 0) {
                                         const match = aw.label.match(/\((\d+)\s([a-z]+)\s-\s(\d+)\s([a-z]+)\)/);
@@ -1150,7 +1157,7 @@ const CatalogsTab = ({ isAdmin, section = 'view', showPromotions = true }) => {
                                         const monthEnd = new Date(selectedYear, monthIndex + 1, 0);
                                         if (monthStart <= goalEnd && monthEnd >= goalStart) {
                                             const d = monthlyData[aw.month] || {};
-                                            currentProgress += Number(d[`week${aw.week}`]) || 0;
+                                            currentProgress += weekAmount(d, aw.week);
                                         }
                                     }
                                 }
@@ -2478,6 +2485,8 @@ const CatalogsTab = ({ isAdmin, section = 'view', showPromotions = true }) => {
 const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurrency, user, globalPs, showPs = true, canEdit = true, canEditPs = true, onSaleCommit }) => {
             const [expanded, setExpanded] = useState(false);
             const focusVals = React.useRef({});
+            const [showExtraForm, setShowExtraForm] = useState(false);
+            const [extraInput, setExtraInput] = useState({ week: '', amount: '', note: '' });
             const saleFocus = (w) => { focusVals.current[w] = data[`week${w}`] || ''; };
             const saleBlur = (w, label) => {
                 const oldV = focusVals.current[w]; const newV = data[`week${w}`] || '';
@@ -2500,7 +2509,7 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
             ].sort((a, b) => (Number(a.amount)||0) - (Number(b.amount)||0));
             
             let total = 0; 
-            for(let i=1; i<=10; i++) total += Number(data[`week${i}`])||0;
+            for(let i=1; i<=10; i++) total += weekAmount(data, i);
             const profit = total * 0.29184;
             const earnedLevels = allPs.filter(l => total >= (Number(l.amount)||0)).length;
 
@@ -2550,7 +2559,8 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                                             {useCalendar ? (
                                                 calendarWeeks.map((weekInfo, index) => {
                                                     const w = index + 1;
-                                                    const weekVal = Number(data[`week${w}`]) || 0;
+                                                    const weekVal = weekAmount(data, w);
+                                                    const weekExtra = extraForWeek(data, w);
                                                     const weekProfit = weekVal * 0.29184;
                                                     const dateRange = weekInfo.label.split('(')[1].replace(')', '');
 
@@ -2564,6 +2574,7 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                                                                 <div className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex justify-center items-center text-xs sm:text-sm font-black border border-emerald-100 dark:border-emerald-800 shrink-0">W{weekInfo.weekNumber}</div>
                                                                 <div className="flex-grow">
                                                                     <input type="text" inputMode="decimal" placeholder="0.00" readOnly={!canEdit} value={data[`week${w}`]||''} onFocus={()=>saleFocus(w)} onBlur={()=>saleBlur(w, typeof weekInfo !== 'undefined' && weekInfo ? `W${weekInfo.weekNumber} (${weekInfo.label.split('(')[1].replace(')', '')})` : `week ${w}`)} onClick={e=>e.stopPropagation()} onChange={e=>{ if (!canEdit) return; const val = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(val)) updateMonthData(month,`week${w}`,val); }} className="w-full px-2 sm:px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500/30 text-sm sm:text-lg font-black font-mono transition-all"/>
+                                                                    {weekExtra > 0 && <div className="mt-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1"><i className="fa-solid fa-star text-[9px]"></i> + {formatCurrency(weekExtra)} extra · week totaal {formatCurrency(weekVal)}</div>}
                                                                 </div>
                                                                 <div className="text-right shrink-0 min-w-[60px] sm:min-w-[80px]">
                                                                     <div className="text-[9px] sm:text-[10px] text-slate-400 dark:text-slate-500 uppercase font-black tracking-widest mb-0.5">Winst</div>
@@ -2575,13 +2586,15 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                                                 })
                                             ) : (
                                                 Array.from({length:manualWeeks},(_,i)=>i+1).map(w => {
-                                                    const weekVal = Number(data[`week${w}`]) || 0;
+                                                    const weekVal = weekAmount(data, w);
+                                                    const weekExtra = extraForWeek(data, w);
                                                     const weekProfit = weekVal * 0.29184;
                                                     return (
                                                         <div key={w} className="flex items-center gap-2 sm:gap-4 bg-white dark:bg-slate-800/60 p-3 sm:p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 shadow-glass transition-all hover:shadow-[0_8px_30px_rgb(0,0,0,0.06)] dark:hover:shadow-[0_8px_30px_rgba(16,185,129,0.05)] hover:-translate-y-0.5">
                                                             <div className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl flex justify-center items-center text-sm sm:text-lg font-black border border-emerald-100 dark:border-emerald-800 shrink-0">{w}</div>
                                                             <div className="flex-grow">
                                                                 <input type="text" inputMode="decimal" placeholder="0.00" readOnly={!canEdit} value={data[`week${w}`]||''} onFocus={()=>saleFocus(w)} onBlur={()=>saleBlur(w, typeof weekInfo !== 'undefined' && weekInfo ? `W${weekInfo.weekNumber} (${weekInfo.label.split('(')[1].replace(')', '')})` : `week ${w}`)} onClick={e=>e.stopPropagation()} onChange={e=>{ if (!canEdit) return; const val = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(val)) updateMonthData(month,`week${w}`,val); }} className="w-full px-2 sm:px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500/30 text-sm sm:text-lg font-black font-mono transition-all"/>
+                                                                    {weekExtra > 0 && <div className="mt-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1"><i className="fa-solid fa-star text-[9px]"></i> + {formatCurrency(weekExtra)} extra · week totaal {formatCurrency(weekVal)}</div>}
                                                             </div>
                                                             <div className="text-right shrink-0 min-w-[60px] sm:min-w-[80px]">
                                                                 <div className="text-[9px] sm:text-[10px] text-slate-400 dark:text-slate-500 uppercase font-black tracking-widest mb-0.5">Winst</div>
@@ -2592,6 +2605,74 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                                                 })
                                             )}
                                         </div>
+
+                                        {/* EXTRA OMZET (bv. kerstmarkt, beurs) */}
+                                        {(() => {
+                                            const weekOptions = useCalendar
+                                                ? calendarWeeks.map((wi, i) => ({ w: i + 1, label: `W${wi.weekNumber} (${wi.label.split('(')[1].replace(')', '')})` }))
+                                                : Array.from({ length: manualWeeks }, (_, i) => ({ w: i + 1, label: `Week ${i + 1}` }));
+                                            const labelOf = (w) => (weekOptions.find(o => o.w === Number(w)) || { label: `Week ${w}` }).label;
+                                            const extras = monthExtras(data);
+                                            const extrasTotal = extras.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+                                            const addExtra = () => {
+                                                const amount = Number(String(extraInput.amount).replace(',', '.'));
+                                                if (!extraInput.week) return window.showAlert("Kies de week waarin je de extra omzet wilt zetten.");
+                                                if (!amount || amount <= 0) return window.showAlert("Vul een bedrag in.");
+                                                const item = { id: Date.now().toString(), week: Number(extraInput.week), amount, note: extraInput.note.trim() || 'Extra', createdAt: Date.now() };
+                                                updateMonthData(month, 'extras', [...extras, item]);
+                                                if (onSaleCommit) onSaleCommit({ month, week: item.week, weekLabel: labelOf(item.week), oldValue: null, newValue: amount, extraNote: item.note, extraAction: 'add' });
+                                                setExtraInput({ week: '', amount: '', note: '' }); setShowExtraForm(false);
+                                            };
+                                            const removeExtra = (x) => {
+                                                window.showConfirm(`"${x.note}" (${formatCurrency(x.amount)}) verwijderen?`, () => {
+                                                    updateMonthData(month, 'extras', extras.filter(e => e.id !== x.id));
+                                                    if (onSaleCommit) onSaleCommit({ month, week: x.week, weekLabel: labelOf(x.week), oldValue: Number(x.amount), newValue: null, extraNote: x.note, extraAction: 'delete' });
+                                                });
+                                            };
+                                            const inputCls = "w-full px-3 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500/30 text-sm font-semibold";
+                                            return (
+                                                <div className="bg-amber-50/70 dark:bg-amber-900/10 border border-amber-200/70 dark:border-amber-800/50 rounded-2xl p-3 sm:p-4" onClick={e => e.stopPropagation()}>
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        <div>
+                                                            <div className="text-[10px] sm:text-xs font-black text-amber-700 dark:text-amber-400 uppercase tracking-widest flex items-center gap-2"><i className="fa-solid fa-star"></i> Extra omzet</div>
+                                                            <div className="text-[11px] text-amber-700/70 dark:text-amber-300/60 mt-0.5">Bv. kerstmarkt of beurs. Telt mee voor de week, de maand en je PS.</div>
+                                                        </div>
+                                                        {canEdit && !showExtraForm && <button onClick={() => setShowExtraForm(true)} className="shrink-0 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm whitespace-nowrap"><Icons.Plus className="mr-1"/> Toevoegen</button>}
+                                                    </div>
+
+                                                    {showExtraForm && (
+                                                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 animate-in">
+                                                            <select value={extraInput.week} onChange={e => setExtraInput({ ...extraInput, week: e.target.value })} className={inputCls + " sm:col-span-2"}>
+                                                                <option value="">In welke week?</option>
+                                                                {weekOptions.map(o => <option key={o.w} value={o.w}>{o.label}</option>)}
+                                                            </select>
+                                                            <input type="text" inputMode="decimal" placeholder="Bedrag (€)" value={extraInput.amount} onChange={e => { const v = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(v)) setExtraInput({ ...extraInput, amount: v }); }} className={inputCls}/>
+                                                            <input type="text" placeholder="Omschrijving (bv. Kerstmarkt)" value={extraInput.note} onChange={e => setExtraInput({ ...extraInput, note: e.target.value })} className={inputCls}/>
+                                                            <div className="flex gap-2 sm:col-span-2">
+                                                                <button onClick={addExtra} className="flex-grow py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold">Extra omzet opslaan</button>
+                                                                <button onClick={() => { setShowExtraForm(false); setExtraInput({ week: '', amount: '', note: '' }); }} className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-sm font-bold">Annuleren</button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {extras.length > 0 && (
+                                                        <div className="mt-3 space-y-2">
+                                                            {extras.map(x => (
+                                                                <div key={x.id} className="flex items-center gap-3 bg-white dark:bg-slate-800/60 border border-amber-100 dark:border-amber-900/40 rounded-xl px-3 py-2">
+                                                                    <div className="min-w-0 flex-grow">
+                                                                        <div className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{x.note}</div>
+                                                                        <div className="text-[11px] text-slate-400">{labelOf(x.week)}</div>
+                                                                    </div>
+                                                                    <div className="font-mono font-black text-amber-600 dark:text-amber-400 text-sm shrink-0">+ {formatCurrency(x.amount)}</div>
+                                                                    {canEdit && <button onClick={() => removeExtra(x)} title="Verwijderen" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 shrink-0"><Icons.Trash className="text-xs"/></button>}
+                                                                </div>
+                                                            ))}
+                                                            <div className="text-right text-xs font-bold text-amber-700 dark:text-amber-400 pr-1">Totaal extra deze maand: {formatCurrency(extrasTotal)}</div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                     {showPs && <div className="space-y-4 sm:space-y-5">
                                         <div className="flex justify-between items-center pb-3 border-b border-slate-200 dark:border-slate-700/50">
@@ -3132,7 +3213,7 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
         ];
 
         const PROFIT_RATE = 0.29184;
-        const sumMonth = (d) => { let t = 0; for (let i = 1; i <= 10; i++) t += Number((d || {})[`week${i}`]) || 0; return t; };
+        const sumMonth = (d) => { let t = 0; for (let i = 1; i <= 10; i++) t += weekAmount(d, i); return t; };
         const currentMonthName = () => {
             const m = new Date().getMonth();
             if (m <= 5) return MONTHS[m];
@@ -3577,6 +3658,13 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                                                     {MONTHS.map((m, index) => <MonthRow key={m} month={m} monthIndex={index} year={selectedYear} data={monthlyData[m] || {}} updateMonthData={updateMonthData} formatCurrency={formatCurrency} user={user} globalPs={globalPsData[m] || []} showPs={can('showPs')} canEdit={can('canEditSales')} canEditPs={can('canEditPersonalPs')} onSaleCommit={(info) => {
                                                         const eur = (v) => formatCurrency(v || 0);
                                                         const wasEmpty = info.oldValue === null || info.oldValue === 0;
+                                                        if (info.extraAction) {
+                                                            const t = info.extraAction === 'add'
+                                                                ? `Extra omzet toegevoegd: ${info.month} ${info.weekLabel} (${info.extraNote}): ${eur(info.newValue)}`
+                                                                : `Extra omzet verwijderd: ${info.month} ${info.weekLabel} (${info.extraNote}): ${eur(info.oldValue)}`;
+                                                            window.logActivity(targetUid, 'verkoop', t, { month: info.month, week: info.week, weekLabel: info.weekLabel, extra: true, extraNote: info.extraNote, oldValue: info.oldValue, newValue: info.newValue, year: selectedYear });
+                                                            return;
+                                                        }
                                                         const text = wasEmpty
                                                             ? `Verkoop ingevuld: ${info.month} ${info.weekLabel}: ${eur(info.newValue)}`
                                                             : `Verkoop aangepast: ${info.month} ${info.weekLabel}: ${eur(info.oldValue)} → ${eur(info.newValue)}`;
@@ -3808,8 +3896,10 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
             const all = buildAvailableWeeks(year, mData).filter(w => new Date(w.endDate) < today);
             const merged = [];
             all.forEach(w => {
-                const v = (mData[w.month] || {})[`week${w.week}`];
-                const filled = v !== undefined && v !== null && String(v) !== '';
+                const md = mData[w.month] || {};
+                const v0 = md[`week${w.week}`];
+                const filled = (v0 !== undefined && v0 !== null && String(v0) !== '') || extraForWeek(md, w.week) > 0;
+                const v = weekAmount(md, w.week);
                 const key = w.weekNumber ? 'W' + w.weekNumber : w.id;
                 const last = merged[merged.length - 1];
                 if (last && last.key === key) { last.filled = last.filled || filled; last.amount += Number(v) || 0; return; }
@@ -3877,8 +3967,15 @@ const MonthRow = ({ month, monthIndex, year, data, updateMonthData, formatCurren
                             <div key={(a.id || '') + i} className="flex items-center gap-3 py-2.5">
                                 <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ic.cls}`}><i className={`fa-solid ${ic.icon} text-xs`}></i></span>
                                 <div className="min-w-0 flex-grow">
-                                    <div className="text-sm text-slate-700 dark:text-slate-200 truncate">{showUser && <strong className="font-semibold">{a.userName}: </strong>}{a.type === 'verkoop' && a.weekLabel ? `${a.oldValue ? 'Verkoop aangepast' : 'Verkoop ingevuld'}: ${a.month} ${a.weekLabel}` : a.text}</div>
-                                    {a.type === 'verkoop' && a.newValue !== undefined && (
+                                    <div className="text-sm text-slate-700 dark:text-slate-200 truncate">{showUser && <strong className="font-semibold">{a.userName}: </strong>}{a.type === 'verkoop' && a.extra ? <>⭐ {`Extra omzet ${a.newValue != null ? 'toegevoegd' : 'verwijderd'}: ${a.month} ${a.weekLabel} (${a.extraNote})`}</> : a.type === 'verkoop' && a.weekLabel ? `${a.oldValue ? 'Verkoop aangepast' : 'Verkoop ingevuld'}: ${a.month} ${a.weekLabel}` : a.text}</div>
+                                    {a.type === 'verkoop' && a.extra && (
+                                        <div className="flex items-center gap-1.5 mt-1 text-xs font-bold">
+                                            {a.newValue != null
+                                                ? <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">+ {eurNL(a.newValue)} extra</span>
+                                                : <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 line-through dark:bg-slate-800">{eurNL(a.oldValue)}</span>}
+                                        </div>
+                                    )}
+                                    {a.type === 'verkoop' && !a.extra && a.newValue !== undefined && (
                                         <div className="flex items-center gap-1.5 mt-1 text-xs font-bold">
                                             {a.oldValue ? <><span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 line-through dark:bg-slate-800">{eurNL(a.oldValue)}</span><i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i></> : null}
                                             <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">{eurNL(a.newValue)}</span>
